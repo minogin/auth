@@ -1,0 +1,29 @@
+model
+  schema 1.1
+
+type user
+
+type organization as organizations
+  relations
+    define member: [user] as org_members.user_id
+      via org_members on org_members.org_id = organizations.id
+    define admin: [user] as org_members.user_id
+      via org_members on org_members.org_id = organizations.id and org_members.role = 'admin'
+    define view: member or admin
+
+type folder as folders
+  relations
+    define owner: [user] as folders.owner_id
+    define viewer: owner
+
+type document as documents
+  relations
+    define owner: [user] as documents.owner_id
+    define orgMember: [user] as org_members.user_id
+      via org_members on org_members.org_id = documents.org_id
+    define orgAdmin: [user] as org_members.user_id
+      via org_members on org_members.org_id = documents.org_id and org_members.role = 'admin'
+    define parent: [folder] as documents.folder_id          # object-valued relation (FK to a folder)
+    define view: owner or orgMember or orgAdmin
+    define edit: owner or orgAdmin
+    define viewWithParent: view or viewer from parent        # inherit view from the parent folder

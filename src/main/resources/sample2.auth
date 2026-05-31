@@ -1,0 +1,28 @@
+model
+  schema 1.1
+
+type user as users
+
+type conversation as conversations
+  relations
+    define owner: [user] as conversations.user_id
+    # Global role: not a property of the conversation. The `via` join is uncorrelated to the
+    # object — it just asserts the subject is an ADMIN. The conversation must still exist.
+    define admin: [user] as users.id
+      via users on users.role = 'ADMIN'
+    define view: owner or admin
+    define edit: admin
+
+
+
+type user
+
+type system
+  relations
+    define admin: [user]
+
+type conversation
+  relations
+    define system: [system]
+    define owner:  [user]
+    define view:   owner or admin from system

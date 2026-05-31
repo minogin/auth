@@ -1,0 +1,68 @@
+model
+  schema 1.1
+
+# The conversations example (owner + a global ADMIN role) modeled two ways. This file is a
+# COMPARISON / design note, not a runnable schema: Way 1 has no SQL bindings (its data lives
+# as tuples), and Way 2 uses the proposed `subjects … where …` that is NOT YET IMPLEMENTED.
+#
+# Data (from sample-data2.sql): users 1=andrey(ADMIN), 2=bob(USER);
+#                               conversations 1,2 owned by 1, conversation 3 owned by 2.
+
+# ============================================================================
+# WAY 1 — Pure OpenFGA: the global admin as a relation on a synthetic singleton
+# ============================================================================
+# Admin is the userset `system:root#admin`. Every conversation is linked to the one system
+# object, and access hops to it via `from system`. This is the canonical OpenFGA pattern.
+#
+#   type user
+#   type system
+#     relations
+#       define admin: [user]
+#   type conversation
+#     relations
+#       define system: [system]
+#       define owner:  [user]
+#       define view:   owner or admin from system
+#       define edit:   admin from system
+#
+# The data, as tuples:
+#   system:root#admin@user:1               <- andrey is admin (derived from users.role='ADMIN')
+#   conversation:1#system@system:root       <- the singleton link, once per conversation...
+#   conversation:2#system@system:root       <-   ...which in SQL has NO natural column
+#   conversation:3#system@system:root       <-   (every row implicitly belongs to the system)
+#   conversation:1#owner@user:1
+#   conversation:2#owner@user:1
+#   conversation:3#owner@user:2
+#
+# To run this in our model-B we'd need: a `systems` table (one row), a synthetic constant
+# link `define system: [system] as 1` on conversation, and admin's membership still derived
+# from users.role. The singleton + per-object `system` link is pure overhead here.
+
+# ============================================================================
+# WAY 2 — Model-B shortcut: admin as a subject-rooted set  (PROPOSED, not implemented)
+# ============================================================================
+# `admin` is a named userset whose membership is a filter over the subject table — i.e. the
+# same `system:root#admin` set, but defined by a query instead of tuples, and referenced
+# directly (no synthetic object, no link, no `from`).
+#
+#   subjects admin = users where users.role = 'ADMIN'
+#
+#   type user as users
+#   type conversation as conversations
+#     relations
+#       define owner: [user] as conversations.user_id
+#       define view:  owner or admin
+#       define edit:  admin
+#
+# `view` would compile to a clean, subject-rooted predicate — no object table in the admin
+# branch, no fake join:
+#
+#   SELECT (
+#        EXISTS (SELECT 1 FROM conversations WHERE conversations.id = :object_id
+#                                              AND conversations.user_id = :subject_id)  -- owner
+#     OR EXISTS (SELECT 1 FROM users         WHERE users.id = :subject_id
+#                                              AND users.role = 'ADMIN')                 -- admin
+#   ) AS allowed
+#
+# Same userset as Way 1's `system:root#admin`; the difference is purely how membership is
+# sourced (filter vs tuples) and that we skip the singleton+link scaffolding.

@@ -1,0 +1,46 @@
+model
+  schema 1.1
+
+# An "unwrapped" version of sample.auth. Same semantics, but the collapsed multi-hop `via`
+# joins are expanded into the explicit structure they really stand for: an object-valued
+# link relation (the hidden FK) plus a `from` hop. What remains irreducible is the join
+# table org_members, which is simply the tuple store for organization's member/admin.
+#
+# Read each leaf as "the tuples of this relation are whatever this SQL yields":
+#   FK column          -> a direct relation       (documents.owner_id  => document#owner@user)
+#   FK to an object    -> an object link relation (documents.org_id    => document#org@organization)
+#   join table         -> a relation's tuples     (org_members rows    => organization#member@user)
+
+type user
+
+# org_members(org_id, user_id, role) is nothing but the tuple store for these two relations.
+# The `role` column is what splits one association into member vs admin.
+type organization as organizations
+  relations
+    define member: [user] as org_members.user_id
+      via org_members on org_members.org_id = organizations.id
+    define admin: [user] as org_members.user_id
+      via org_members on org_members.org_id = organizations.id and org_members.role = 'admin'
+    define view: member or admin
+
+type folder as folders
+  relations
+    define owner: [user] as folders.owner_id
+    define viewer: owner
+
+type document as documents
+  relations
+    define owner: [user] as documents.owner_id
+
+    # The hidden FK links, now explicit object-valued relations:
+    define org:    [organization] as documents.org_id
+    define parent: [folder]       as documents.folder_id
+
+    # In sample.auth these re-joined org_members directly from `document`. They are really
+    # just the org's own member/admin relations, reached by hopping through the `org` link.
+    define orgMember: member from org
+    define orgAdmin:  admin  from org
+
+    define view:           owner or orgMember or orgAdmin
+    define edit:           owner or orgAdmin
+    define viewWithParent: view or viewer from parent
